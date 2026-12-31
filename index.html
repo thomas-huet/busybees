@@ -35,8 +35,9 @@ svg { width: 100%; height: 58vh; touch-action: manipulation; }
   <div class="row" id="status" aria-live="polite"></div>
   <svg id="board"></svg>
   <div id="pad"></div>
-  <p>To invite players, share this page with them, then send them the link from Share, Copy link, or the game code. Tap a pawn, then a direction (keys W E, A D, Z X on QWERTY). Bees collect pollen from flowers of their color and bring it to the hive. To explore, put a bee on an arrow of its color and move the way the arrow points.</p>
+  <p>To invite players, send them this page’s address or the game code. Tap a pawn, then a direction (keys W E, A D, Z X on QWERTY). Bees collect pollen from flowers of their color and bring it to the hive. To explore, put a bee on an arrow of its color and move the way the arrow points.</p>
 </main>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script>
 const TIMER_SECONDS = 120;
 const COLORS = ['#ff4d4d', '#ff9a1f', '#ffe135', '#46d160', '#3fa9ff', '#c06bff'];
@@ -372,19 +373,11 @@ document.addEventListener('keydown', event => {
 });
 element('start').onclick = startGame;
 element('pause').onclick = () => send({ pause: true });
-function changeCode(next) {
-  code = next;
-  history.replaceState(null, '', '#' + code);
-  hosting = false;
-  game = null;
-  if (room) room.presence({ code, game: null, move: null }).then(sync);
-  else render();
-}
 element('join').onclick = () => {
   const typed = element('joinCode').value.trim().toLowerCase();
-  if (typed) changeCode(typed);
+  if (typed) { location.hash = typed; }
 };
-window.addEventListener('hashchange', () => changeCode(location.hash.slice(1) || newCode()));
+window.addEventListener('hashchange', () => location.reload());
 
 // Sand timer: the host decides what happens when it empties
 let lastTick = Date.now(), lastShared = 0;
@@ -405,18 +398,104 @@ setInterval(() => {
   } else showStatus();
 }, 200);
 
-async function connect() {
-  room = await window.claude?.use('room') ?? null;
-  ready = true;
-  if (room) {
-    await room.presence({ code, since: joinedAt });
-    room.onPeers(sync, () => { room = null; me = 'local'; game = null; hosting = false; render(); });
+// ---- Connection through PeerJS (free public broker, then browser to browser) ----
+// The first page to claim the game code becomes the relay: everyone sends it
+// their presence, and it sends the whole table back to everyone.
+function createRoom(gameCode) {
+  const myId = newCode() + newCode(), hubId = 'busybees-' + gameCode;
+  const mine = {}, cache = {}, links = new Map();
+  let table = {}, peer, hubLink, isHub = false, lastHeard = Date.now();
+  let listener = () => {}, connected;
+
+  function receive(next) {
+    // Keep the same object for unchanged players, so the game can compare them
+    const updated = {};
+    for (const [id, presence] of Object.entries(next)) {
+      const text = JSON.stringify(presence);
+      updated[id] = cache[id]?.text === text ? cache[id].entry
+        : { peer: id, kind: 'viewer', sameTab: id === myId, presence: JSON.parse(text) };
+      cache[id] = { text, entry: updated[id] };
+    }
+    table = updated;
+    listener();
   }
+
+  function broadcast() {
+    const next = { [myId]: mine };
+    for (const [id, link] of links) next[id] = link.presence;
+    for (const link of links.values()) if (link.connection.open) link.connection.send({ table: next });
+    receive(next);
+  }
+
+  function share() {
+    if (isHub) broadcast();
+    else if (hubLink?.open) hubLink.send({ id: myId, presence: mine });
+  }
+
+  // Become the relay, or join the existing one
+  function open() {
+    peer?.destroy();
+    hubLink = null;
+    isHub = false;
+    links.clear();
+    lastHeard = Date.now();
+    peer = new Peer(hubId);
+    peer.on('open', () => {
+      isHub = true;
+      share();
+      connected();
+    });
+    peer.on('connection', connection => connection.on('data', ({ id, presence }) => {
+      if (id === myId) return;
+      links.set(id, { connection, presence, seen: Date.now() });
+      broadcast();
+    }));
+    peer.on('error', error => {
+      if (error.type !== 'unavailable-id') return console.warn('PeerJS', error.type);
+      peer.destroy();
+      peer = new Peer();
+      peer.on('open', () => {
+        hubLink = peer.connect(hubId, { serialization: 'json' });
+        hubLink.on('open', () => { share(); connected(); });
+        hubLink.on('data', data => { lastHeard = Date.now(); receive(data.table); });
+      });
+      peer.on('error', e => console.warn('PeerJS', e.type));
+    });
+  }
+
+  // Heartbeat: drop silent players, and replace the relay if it disappears
+  setInterval(() => {
+    if (isHub) {
+      for (const [id, link] of links) if (Date.now() - link.seen > 10000) links.delete(id);
+    } else if (Date.now() - lastHeard > 8000) return open();
+    share();
+  }, 2000);
+
+  return {
+    peers: () => Object.values(table),
+    presence: async patch => { Object.assign(mine, patch); share(); },
+    onPeers: handler => { listener = handler; handler(); },
+    // Resolves to false if nothing answers
+    ready: new Promise(resolve => {
+      connected = () => resolve(true);
+      setTimeout(resolve, 12000, false);
+      open();
+    })
+  };
+}
+
+async function connect() {
+  const candidate = window.Peer ? createRoom(code) : null;
+  if (candidate && await candidate.ready) {
+    room = candidate;
+    await room.presence({ code, since: joinedAt });
+    room.onPeers(sync);
+  }
+  ready = true;
   render();
 }
 render();
 connect();
 </script>
-
 </body>
 </html>
