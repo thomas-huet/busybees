@@ -37,6 +37,11 @@ button, input { background: #fff; color: #111; border: 1px solid #888; padding: 
 @keyframes spin { to { rotate: 360deg; } }
 @keyframes darken { from { opacity: 0; } }
 @keyframes die { from { bottom: 100%; rotate: 0deg; } 75% { bottom: 0; } 87% { bottom: 24px; } to { bottom: 0; } }
+.player { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-height: 36px; }
+.player span:first-child { margin-right: 4px; }
+.card { position: relative; width: 26px; height: 34px; display: flex; align-items: center; justify-content: center; border: 1px solid #888; border-radius: 4px; background: #fff; }
+.card svg { width: 18px; height: 18px; }
+#pad button { position: relative; }
 #pad svg { display: block; width: 32px; height: 32px; margin: auto; }
 #menu { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 12px; padding: 16px; background: #fff; text-align: center; overflow: auto; }
 #menu[hidden], #menu [hidden] { display: none; }
@@ -418,7 +423,7 @@ const members = () => !room ? [] : room.peers()
 // Players are the people who have entered a name
 const playerIds = () => !room ? (myName ? [me] : []) : members().filter(p => p.presence.name).map(p => p.peer);
 const nameOf = id => String((id === me ? myName : members().find(p => p.peer === id)?.presence.name) || 'Someone');
-const ARROW_SYMBOLS = ['→', '↘', '↙', '←', '↖', '↗'];
+const arrowIcon = direction => `<svg viewBox="-16 -16 32 32" aria-hidden="true"><path transform="rotate(${direction * 60})" d="M-13 -4H2V-11L14 0L2 11V4H-13Z" fill="currentColor"/></svg>`;
 const myPlayerIndex = () => game ? game.players.indexOf(me) : -1;
 
 function publish() {
@@ -551,8 +556,6 @@ function render() {
     : !room ? 'Could not connect to other players. You can play solo.'
     : ids.length ? 'Players: ' + ids.map(id => nameOf(id) + (id === me ? ' (you)' : '')).join(', ')
     : 'No one has joined yet.';
-  element('lobby').textContent = !game ? '' : game.players.map((id, i) =>
-    nameOf(id) + (id === me ? ' (you) ' : ' ') + game.hands[i].map(d => ARROW_SYMBOLS[d]).join(' ')).join('\n');
 
   element('settings').hidden = element('start').hidden;
   const values = chosenSettings();
@@ -579,7 +582,6 @@ function render() {
       { opacity: 0, transform: 'scale(0.5)' }, { opacity: 1, transform: 'scale(1)', offset: 0.15 },
       { opacity: 1, offset: 0.8 }, { opacity: 0 }
     ], 1200);
-    element('pad').animate([{ transform: 'rotate(-360deg) scale(0.2)' }, { transform: 'none' }], { duration: 800, easing: 'ease-out' });
   }
 
   // Defeat: the bees fall to the floor
@@ -593,22 +595,26 @@ function render() {
   if (won) element('result').textContent = 'Sweet victory! ' + game.outcome;
 
   // Only your own direction cards are shown
+  const before = new Map(justRotated ? [...document.querySelectorAll('[data-card]')].map(card => [card.dataset.card, card.getBoundingClientRect()]) : []);
   const hand = game ? String(game.hands[index]) : '';
   if (pad.dataset.hand !== hand) pad.innerHTML = '';
   if (!pad.children.length) for (const direction of [4, 5, 3, 0, 2, 1]) {
     if (!game?.hands[index]?.includes(direction)) continue;
     const button = document.createElement('button');
-    button.innerHTML = `<svg viewBox="-16 -16 32 32" aria-hidden="true"><path transform="rotate(${direction * 60})" d="M-13 -4H2V-11L14 0L2 11V4H-13Z" fill="currentColor"/></svg>`;
+    button.innerHTML = arrowIcon(direction);
+    button.dataset.card = direction;
     button.setAttribute('aria-label', DIRECTION_NAMES[direction]);
-    // Highlight a card just received, once the cards have spun into place
+    // Highlight a card just received, once it has arrived
     if (justRotated && !previousHand.includes(String(direction))) {
       const highlight = { background: '#ffd21f', transform: 'scale(1.15)', boxShadow: '0 0 14px 4px #f5a800' };
-      button.animate([{}, { ...highlight, offset: 0.2 }, { ...highlight, offset: 0.8 }, {}], { delay: 800, duration: 1000 });
+      button.animate([{}, { ...highlight, offset: 0.2 }, { ...highlight, offset: 0.8 }, {}], { delay: 900, duration: 1000 });
     }
     button.onclick = () => send({ pawn: selected, direction });
     pad.append(button);
   }
   pad.dataset.hand = hand;
+  showPlayers();
+  moveCards(before);
   if (game) draw(); else { board.innerHTML = ''; element('status').textContent = ''; sand.style.width = '0'; }
 }
 
@@ -679,6 +685,41 @@ element('copy').onclick = () => {
   navigator.clipboard?.writeText(location.href).then(() => element('copy').textContent = 'Copied');
 };
 window.addEventListener('hashchange', () => location.reload());
+
+// Rebuilt only when it changes, so that moving cards are not interrupted
+function showPlayers() {
+  const players = !game ? [] : game.players.map((id, i) =>
+    ({ name: nameOf(id) + (id === me ? ' (you)' : ''), cards: id === me ? [] : game.hands[i] }));
+  const state = JSON.stringify(players);
+  const list = element('lobby');
+  if (list.dataset.state === state) return;
+  list.dataset.state = state;
+  list.replaceChildren(...players.map(player => {
+    const row = document.createElement('div');
+    row.className = 'player';
+    row.append(Object.assign(document.createElement('span'), { textContent: player.name }));
+    for (const direction of player.cards) {
+      const card = document.createElement('span');
+      card.className = 'card';
+      card.dataset.card = direction;
+      card.setAttribute('aria-label', DIRECTION_NAMES[direction]);
+      card.innerHTML = arrowIcon(direction);
+      row.append(card);
+    }
+    return row;
+  }));
+}
+
+// Slide each card from where it was to where it is now, resizing on the way
+function moveCards(before) {
+  for (const card of document.querySelectorAll('[data-card]')) {
+    const from = before.get(card.dataset.card), to = card.getBoundingClientRect();
+    if (!from || !to.width) continue;
+    const transform = `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${from.width / to.width}, ${from.height / to.height})`;
+    card.animate([{ transform, transformOrigin: '0 0', zIndex: 2 }, { transform: 'none', transformOrigin: '0 0', zIndex: 2 }],
+      { duration: 900, easing: 'ease-in-out' });
+  }
+}
 
 // Sand timer: the host decides what happens when it empties
 let lastTick = Date.now(), lastShared = 0;
