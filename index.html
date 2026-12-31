@@ -20,6 +20,15 @@ button, input { background: #fff; color: #111; border: 1px solid #888; padding: 
 #sand { height: 100%; background: #f5c542; }
 #board { flex: 1; min-width: 0; min-height: 0; width: 100%; height: 100%; touch-action: manipulation; }
 .pawn { cursor: pointer; }
+#flash { position: fixed; inset: 0; background: #e00; opacity: 0; pointer-events: none; z-index: 2; }
+#party { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+#drips { position: absolute; top: 0; left: 0; width: 100%; height: 130px; transform-origin: top; animation: pour 1.5s ease-out; }
+.drop { position: absolute; top: -30px; width: 14px; height: 14px; border-radius: 0 50% 50% 50%; background: #f2a900; rotate: 45deg; animation: fall linear infinite both; }
+#jar { flex: none; animation: wobble 1.2s ease-in-out infinite alternate; }
+@keyframes pour { from { transform: scaleY(0); } }
+@keyframes fall { to { top: 105%; } }
+@keyframes wobble { from { rotate: -6deg; } to { rotate: 6deg; } }
+@media (prefers-reduced-motion: reduce) { #drips, #jar { animation: none; } .drop { display: none; } }
 #pad svg { display: block; width: 32px; height: 32px; margin: auto; }
 #menu { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 12px; padding: 16px; background: #fff; text-align: center; overflow: auto; }
 #menu[hidden], #menu [hidden] { display: none; }
@@ -40,8 +49,20 @@ button, input { background: #fff; color: #111; border: 1px solid #888; padding: 
     <div id="pad"></div>
   </aside>
 </main>
+<div id="flash"></div>
 <div id="menu">
+  <div id="party" hidden>
+    <svg id="drips" viewBox="0 0 400 100" preserveAspectRatio="none"><path fill="#f2a900" d="M0 0H400V22Q385 20 380 45Q372 70 364 45Q358 20 335 24Q318 28 312 75Q302 98 292 75Q288 24 262 20Q240 18 234 48Q226 65 218 48Q212 18 180 24Q165 28 158 62Q149 84 140 62Q134 22 108 20Q90 18 84 38Q76 55 68 38Q60 18 46 28Q38 35 34 82Q24 100 16 82Q12 25 0 22Z"/></svg>
+  </div>
   <h1>Busy Bees</h1>
+  <svg id="jar" viewBox="0 0 120 140" width="150" height="175" hidden>
+    <rect x="30" y="8" width="60" height="18" rx="5" fill="#c0392b"/>
+    <rect x="15" y="26" width="90" height="108" rx="24" fill="#f7b50c" stroke="#8a5a00" stroke-width="4"/>
+    <path d="M22 30H98V42Q92 44 90 62Q84 74 78 62Q76 44 64 44Q56 46 52 54Q46 62 40 54Q36 42 22 44Z" fill="#ffd95a"/>
+    <path d="M28 70V112" stroke="#fff" stroke-width="7" stroke-linecap="round" opacity="0.6"/>
+    <rect x="34" y="78" width="54" height="30" rx="4" fill="#fff8e1"/>
+    <text x="61" y="98" text-anchor="middle" font-size="16" font-weight="bold" fill="#8a5a00">HONEY</text>
+  </svg>
   <strong id="result"></strong>
   <input id="name" placeholder="Your name" aria-label="Your name" maxlength="16">
   <button id="join">Join</button>
@@ -112,9 +133,10 @@ function makeTile(treeCount, flowerColors, arrowColors, hasHornet) {
   const arrowSides = shuffle([0, 1, 2, 4, 5]).slice(0, arrowColors.length);
   const arrows = arrowSides.map((side, i) => ({ cell: rotate([2,-1], side), side, color: arrowColors[i] }));
   const reserved = [cellKey(-2, 1), ...arrows.map(a => cellKey(...a.cell))];
+  if (hasHornet) reserved.push(cellKey(0, 0));
   const candidates = TILE_CELLS.filter(c => !reserved.includes(cellKey(...c)));
   // Leave room for the flowers and the hornet
-  let count = Math.min(treeCount, candidates.length - flowerColors.length - 1);
+  let count = Math.min(treeCount, candidates.length - flowerColors.length);
   for (let attempt = 1; ; attempt++) {
     // Give up one tree if no valid layout shows up
     if (attempt % 500 === 0) count--;
@@ -130,7 +152,7 @@ function makeTile(treeCount, flowerColors, arrowColors, hasHornet) {
       }
     if (seen.size !== open.size) continue;
     const flowers = flowerColors.map(color => ({ cell: free.pop(), color }));
-    return { trees, arrows, flowers, hornet: hasHornet ? free.pop() : null };
+    return { trees, arrows, flowers, hornet: hasHornet ? [0, 0] : null };
   }
 }
 
@@ -194,14 +216,30 @@ function setup(seed, chosen) {
 
 const pawnAt = (q, r) => pawns.find(p => p.q === q && p.r === r);
 
-function applyMove(pawn, direction) {
+const hexDistance = (a, b) => Math.max(Math.abs(a.q - b.q), Math.abs(a.r - b.r), Math.abs(a.q + a.r - b.q - b.r));
+
+// Why a pawn cannot enter a cell, or an empty string if it can
+function blockReason(pawn, q, r) {
+  const target = cells.get(cellKey(q, r)), place = { q, r };
+  if (!target) return 'There is nothing there yet.';
+  if (target.tree) return 'An obstacle is in the way.';
+  if (pawnAt(q, r)) return 'Another pawn is in the way.';
+  for (const other of pawns) {
+    if (other === pawn || (!other.hornet && !pawn.hornet)) continue;
+    const distance = hexDistance(place, other);
+    if (other.hornet && pawn.hornet) {
+      if (distance <= 1) return 'Hornets cannot touch each other.';
+    } else if (distance <= 2) return 'Bees and hornets must stay more than 2 cells apart.';
+  }
+  return '';
+}
+
+function applyMove(pawn, direction, steps) {
   const from = cells.get(cellKey(pawn.q, pawn.r));
-  const q = pawn.q + DIRECTIONS[direction][0];
-  const r = pawn.r + DIRECTIONS[direction][1];
-  const target = cells.get(cellKey(q, r));
+  const [dq, dr] = DIRECTIONS[direction];
   message = '';
 
-  if (!target) {
+  if (steps === 1 && !cells.has(cellKey(pawn.q + dq, pawn.r + dr))) {
     // Leaving the revealed area is only possible by exploring
     const arrow = from.arrow;
     if (!pawn.hornet && arrow && arrow.direction === direction && arrow.color === pawn.color && deck.length) {
@@ -212,24 +250,24 @@ function applyMove(pawn, direction) {
       tiles.push([centerQ + offsetQ, centerR + offsetR, direction]);
       running = true;
     } else message = 'Nothing there yet. A bee needs an arrow of its color to explore.';
-  } else if (target.tree) message = 'A tree is in the way.';
-  else if (pawnAt(q, r)) message = 'Another pawn is in the way.';
-  else if (!pawn.hornet && pawns.some(p => p.hornet && cells.get(cellKey(p.q, p.r)).tileId === target.tileId))
-    message = 'A hornet guards that tile. Move it away first.';
-  else if (pawn.hornet && target.tileId !== from.tileId && pawns.some(p => !p.hornet && cells.get(cellKey(p.q, p.r)).tileId === target.tileId))
-    message = 'A hornet cannot enter a tile with bees on it.';
-  else {
-    pawn.q = q;
-    pawn.r = r;
-    running = true;
-    if (!pawn.hornet && target.full && target.flower === pawn.color && !pawn.carrying) {
-      target.full = false;
-      used.push(cellKey(q, r));
-      pawn.carrying = true;
-    }
-    if (target.hive && pawn.carrying) {
-      pawn.carrying = false;
-      pollen++;
+  } else {
+    // The whole path must be free
+    for (let i = 1; i <= steps && !message; i++) message = blockReason(pawn, pawn.q + dq * i, pawn.r + dr * i);
+    if (message) return;
+    for (let i = 0; i < steps; i++) {
+      pawn.q += dq;
+      pawn.r += dr;
+      running = true;
+      const key = cellKey(pawn.q, pawn.r), target = cells.get(key);
+      if (!pawn.hornet && target.full && target.flower === pawn.color && !pawn.carrying) {
+        target.full = false;
+        used.push(key);
+        pawn.carrying = true;
+      }
+      if (target.hive && pawn.carrying) {
+        pawn.carrying = false;
+        pollen++;
+      }
     }
   }
 
@@ -283,7 +321,7 @@ function drawInsect(x, y, body, stripes, eyes) {
 }
 
 function draw() {
-  const guardedTiles = new Set(pawns.filter(p => p.hornet).map(p => cells.get(cellKey(p.q, p.r)).tileId));
+  const hornets = pawns.filter(p => p.hornet);
   let ground = '', decor = '', xs = [], ys = [];
   const addHexagon = (q, r, attributes) => {
     const [x, y] = toPixel(q, r);
@@ -292,7 +330,7 @@ function draw() {
   };
   for (const cell of cells.values()) {
     const [x, y] = toPixel(cell.q, cell.r);
-    addHexagon(cell.q, cell.r, `fill="${cell.hive ? '#ffe7a0' : guardedTiles.has(cell.tileId) ? '#ffd0d0' : '#e6f0d8'}"`);
+    addHexagon(cell.q, cell.r, `fill="${cell.hive ? '#ffe7a0' : hornets.some(hornet => hexDistance(hornet, cell) <= 2) ? '#ffd0d0' : '#e6f0d8'}"`);
     if (cell.tree) decor += drawObstacle(x, y, Math.abs(cell.q * 7 + cell.r * 3) % 3);
     if (cell.flower !== undefined) decor += drawFlower(x, y, cell.flower, cell.full);
     if (cell.arrow && deck.length) {
@@ -300,7 +338,6 @@ function draw() {
       if (!cells.has(cellKey(cell.q + nextQ, cell.r + nextR)))
         decor += `<path transform="translate(${x} ${y}) rotate(${cell.arrow.direction * 60})" d="M-10 -5H2V-11L15 0L2 11V5H-10Z" fill="${COLORS[cell.arrow.color]}" stroke="#333"/>`;
     }
-    if (cell.marker) decor += circle(x, y, 3, '#888');
     if (cell.hive) decor += drawHive(x, y);
   }
   // Show where the selected bee can explore, so it can be clicked
@@ -398,20 +435,26 @@ let localSetup = { values: cleanSettings(), at: 0 };
 const chosenSettings = () => cleanSettings(members().map(p => p.presence.setup)
   .concat(localSetup).filter(Boolean).sort((a, b) => b.at - a.at)[0].values);
 
+let noteCount = 0, lastFlash = '';
+function flashRed() {
+  element('flash').animate([{ opacity: 0.45 }, { opacity: 0 }], 450);
+}
+
 // Host only: check the sender holds that direction card, then apply the move
 function handle(sender, action) {
   const playerIndex = game.players.indexOf(sender);
   if (playerIndex < 0 || outcome) return;
   message = '';
   if (pawns[action.pawn] && DIRECTIONS[action.direction] && game.hands[playerIndex].includes(action.direction))
-    applyMove(pawns[action.pawn], action.direction);
+    applyMove(pawns[action.pawn], action.direction, Math.min(100, Math.max(1, Math.floor(action.steps) || 1)));
   else return;
-  game.note = [sender, message];
+  game.note = [sender, message, ++noteCount];
   publish();
 }
 
 function send(action) {
-  if (!game) return;
+  if (!game || game.outcome) return;
+  if (!game.hands[myPlayerIndex()]?.includes(action.direction)) return flashRed();
   if (hosting) handle(me, action);
   else room.presence({ move: { ...action, seed: game.seed, n: ++moveCount } }).catch(() => {});
 }
@@ -485,6 +528,19 @@ function render() {
     if (input !== document.activeElement) input.value = values[key];
   }
 
+  const [noteFor, noteText, noteId] = game?.note ?? [];
+  const noteKey = game && `${game.startedAt}:${noteId}`;
+  if (noteFor === me && noteText && noteKey !== lastFlash) {
+    lastFlash = noteKey;
+    flashRed();
+  }
+
+  // Victory: honey everywhere
+  const won = !!game?.outcome?.startsWith('You win');
+  element('party').hidden = !won;
+  element('jar').toggleAttribute('hidden', !won);
+  if (won) element('result').textContent = 'Sweet victory! ' + game.outcome;
+
   // Only your own direction cards are shown
   const hand = game ? String(game.hands[index]) : '';
   if (pad.dataset.hand !== hand) pad.innerHTML = '';
@@ -510,14 +566,26 @@ board.addEventListener('pointerdown', event => {
   const { q, r } = event.target.dataset;
   if (q === undefined) return;
   const pawn = pawns[selected];
-  const direction = DIRECTIONS.findIndex(([dq, dr]) => pawn.q + dq === Number(q) && pawn.r + dr === Number(r));
-  if (direction >= 0) send({ pawn: selected, direction });
+  const steps = hexDistance(pawn, { q: Number(q), r: Number(r) });
+  const direction = DIRECTIONS.findIndex(([dq, dr]) => pawn.q + dq * steps === Number(q) && pawn.r + dr * steps === Number(r));
+  if (!steps) return;
+  if (direction < 0) return flashRed();
+  send({ pawn: selected, direction, steps });
 });
 document.addEventListener('keydown', event => {
   const direction = ARROW_KEYS.indexOf(event.code);
   if (direction >= 0 && !event.repeat && event.target.tagName !== 'INPUT') send({ pawn: selected, direction });
 });
 element('start').onclick = startGame;
+// Falling drops of honey, shown after a win
+for (let i = 0; i < 40; i++) {
+  const drop = document.createElement('div');
+  drop.className = 'drop';
+  drop.style.left = Math.random() * 100 + '%';
+  drop.style.animationDuration = 2 + Math.random() * 2 + 's';
+  drop.style.animationDelay = Math.random() * 3 + 's';
+  element('party').append(drop);
+}
 for (const [key, label, min, max, step, initial] of SETTINGS) {
   element('settings').insertAdjacentHTML('beforeend',
     `<label for="setting-${key}">${label}</label><input type="number" id="setting-${key}" min="${min}" max="${max}" step="${step}" value="${initial}">`);
