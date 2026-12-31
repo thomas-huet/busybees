@@ -28,18 +28,15 @@ button, input { background: #fff; color: #111; border: 1px solid #888; padding: 
 @keyframes pour { from { transform: scaleY(0); } }
 @keyframes fall { to { top: 105%; } }
 @keyframes wobble { from { rotate: -6deg; } to { rotate: 6deg; } }
-@media (prefers-reduced-motion: reduce) { #drips, #jar, #gloom, #toppled, #rotation span { animation: none; } .drop, .attacker { display: none; } }
+@media (prefers-reduced-motion: reduce) { #drips, #jar, #gloom, .fallen, #rotation span { animation: none; } .drop { display: none; } }
 #rotation { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 34px; font-weight: bold; color: #8a4b00; text-shadow: 0 0 8px #fff, 0 0 16px #fff; opacity: 0; pointer-events: none; z-index: 3; }
-#rotation span { font-size: 160px; line-height: 1; animation: spin 1.1s linear infinite; }
+#rotation span { font-size: 160px; line-height: 1; animation: spin 0.8s linear infinite; }
 #gloom { position: absolute; inset: 0; overflow: hidden; pointer-events: none; background: #5557; animation: darken 2s; }
-.attacker { position: absolute; left: -60px; animation: swarm linear infinite both; }
-#spilled { flex: none; position: relative; }
-#toppled { transform-origin: 110px 97px; animation: topple 1.2s ease-in both; }
+.fallen { position: absolute; bottom: 0; animation: die 1.4s ease-in both; }
 #menu > :not(#party, #gloom) { position: relative; }
 @keyframes spin { to { rotate: 360deg; } }
 @keyframes darken { from { opacity: 0; } }
-@keyframes topple { from { transform: rotate(-90deg) translateY(-20px); } 70% { transform: rotate(6deg); } }
-@keyframes swarm { 25% { translate: 30vw -40px; } 50% { translate: 55vw 30px; } 75% { translate: 80vw -30px; } to { translate: 115vw 0; } }
+@keyframes die { from { bottom: 100%; rotate: 0deg; } 75% { bottom: 0; } 87% { bottom: 24px; } to { bottom: 0; } }
 #pad svg { display: block; width: 32px; height: 32px; margin: auto; }
 #menu { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 12px; padding: 16px; background: #fff; text-align: center; overflow: auto; }
 #menu[hidden], #menu [hidden] { display: none; }
@@ -61,7 +58,7 @@ button, input { background: #fff; color: #111; border: 1px solid #888; padding: 
   </aside>
 </main>
 <div id="flash"></div>
-<div id="rotation"><span>⟳</span>Cards rotate!</div>
+<div id="rotation"><span>⟳</span></div>
 <div id="menu">
   <div id="party" hidden>
     <svg id="drips" viewBox="0 0 400 110" preserveAspectRatio="none">
@@ -89,14 +86,6 @@ button, input { background: #fff; color: #111; border: 1px solid #888; padding: 
     <path d="M70 66L94 80V108L70 122L46 108V80Z" fill="#fff7dc" stroke="#8a4b00" stroke-width="2"/>
     <text x="70" y="99" text-anchor="middle" font-size="13" font-weight="bold" fill="#8a4b00">HONEY</text>
     <path d="M98 40C106 42 110 52 108 64C106 74 98 72 99 62C100 52 96 46 92 40Z" fill="#ffc21a"/>
-  </svg>
-  <svg id="spilled" viewBox="0 0 200 110" width="220" height="120" hidden>
-    <ellipse cx="135" cy="94" rx="60" ry="10" fill="#b9a36a"/>
-    <g id="toppled">
-      <rect x="35" y="45" width="85" height="52" rx="20" fill="#e8eef0" stroke="#667" stroke-width="3"/>
-      <rect x="118" y="55" width="14" height="32" rx="4" fill="#999"/>
-      <path d="M62 46L72 64L60 73L74 96" fill="none" stroke="#667" stroke-width="3"/>
-    </g>
   </svg>
   <strong id="result"></strong>
   <input id="name" placeholder="Your name" aria-label="Your name" maxlength="16">
@@ -399,8 +388,6 @@ function draw() {
     const angle = i * Math.PI / 12 - Math.PI / 2;
     store += circle(hiveX + 19 * Math.cos(angle), hiveY + 19 * Math.sin(angle), 3.5, '#ffc400', 'stroke="#7a4a00"');
   }
-  store += circle(hiveX + 15, hiveY - 17, 9, pollen ? '#fff' : '#ffd0d0', 'stroke="#7a4a00" stroke-width="2"') +
-    `<text x="${hiveX + 15}" y="${hiveY - 13}" text-anchor="middle" font-size="12" font-weight="bold" fill="#000">${pollen}</text>`;
   const minX = Math.min(...xs) - 25, minY = Math.min(...ys) - 25;
   board.setAttribute('viewBox', `${minX} ${minY} ${Math.max(...xs) + 25 - minX} ${Math.max(...ys) + 25 - minY}`);
   board.innerHTML = ground + `<g pointer-events="none">${decor}</g>` + pieces + `<g pointer-events="none">${store}</g>`;
@@ -582,20 +569,22 @@ function render() {
   }
 
   // Announce a card rotation
+  let justRotated = false;
+  const previousHand = (pad.dataset.hand || '').split(',');
   const rotationKey = game && `${game.startedAt}:${game.rotation}`;
   if (game?.rotation && game.players.length > 1 && !game.outcome && rotationKey !== lastRotation) {
     lastRotation = rotationKey;
+    justRotated = true;
     element('rotation').animate([
       { opacity: 0, transform: 'scale(0.5)' }, { opacity: 1, transform: 'scale(1)', offset: 0.15 },
       { opacity: 1, offset: 0.8 }, { opacity: 0 }
-    ], 2200);
-    element('pad').animate([{ transform: 'rotate(-360deg) scale(0.2)' }, { transform: 'none' }], { duration: 1200, easing: 'ease-out' });
+    ], 1200);
+    element('pad').animate([{ transform: 'rotate(-360deg) scale(0.2)' }, { transform: 'none' }], { duration: 800, easing: 'ease-out' });
   }
 
-  // Defeat: angry hornets and a toppled jar
+  // Defeat: the bees fall to the floor
   const lost = !!game?.outcome?.startsWith('You lose');
   element('gloom').hidden = !lost;
-  element('spilled').toggleAttribute('hidden', !lost);
 
   // Victory: honey everywhere
   const won = !!game?.outcome?.startsWith('You win');
@@ -611,6 +600,11 @@ function render() {
     const button = document.createElement('button');
     button.innerHTML = `<svg viewBox="-16 -16 32 32" aria-hidden="true"><path transform="rotate(${direction * 60})" d="M-13 -4H2V-11L14 0L2 11V4H-13Z" fill="currentColor"/></svg>`;
     button.setAttribute('aria-label', DIRECTION_NAMES[direction]);
+    // Highlight a card just received, once the cards have spun into place
+    if (justRotated && !previousHand.includes(String(direction))) {
+      const highlight = { background: '#ffd21f', transform: 'scale(1.15)', boxShadow: '0 0 14px 4px #f5a800' };
+      button.animate([{}, { ...highlight, offset: 0.2 }, { ...highlight, offset: 0.8 }, {}], { delay: 800, duration: 1000 });
+    }
     button.onclick = () => send({ pawn: selected, direction });
     pad.append(button);
   }
@@ -639,15 +633,17 @@ document.addEventListener('keydown', event => {
   if (direction >= 0 && !event.repeat && event.target.tagName !== 'INPUT') send({ pawn: selected, direction });
 });
 element('start').onclick = startGame;
-// Hornets swarming across the screen after a defeat
-for (let i = 0; i < 12; i++) {
-  const attacker = document.createElement('div');
-  attacker.className = 'attacker';
-  attacker.style.top = Math.random() * 90 + '%';
-  attacker.style.animationDuration = 2.5 + Math.random() * 3 + 's';
-  attacker.style.animationDelay = Math.random() * 2 + 's';
-  attacker.innerHTML = `<svg viewBox="-20 -25 40 45" width="52" height="58">${drawInsect(0, 0, '#111', '#f2b705', '#ff2a2a')}</svg>`;
-  element('gloom').append(attacker);
+// Dead bees that drop to the floor after a defeat
+for (let i = 0; i < 24; i++) {
+  const fallen = document.createElement('div');
+  fallen.className = 'fallen';
+  fallen.style.left = (i + Math.random() * 0.5) * 100 / 25 + '%';
+  fallen.style.rotate = 140 + Math.random() * 80 + 'deg'; // they land on their back
+  fallen.style.animationDelay = Math.random() * 1.5 + 's';
+  // Crossed-out eyes are drawn over the normal ones
+  fallen.innerHTML = `<svg viewBox="-20 -25 40 45" width="52" height="58">${drawInsect(0, 0, COLORS[i % 6], '#000', '#222')}
+    <path d="M-4 -12l3 3m0 -3l-3 3M1 -12l3 3m0 -3l-3 3" stroke="#fff"/></svg>`;
+  element('gloom').append(fallen);
 }
 
 // Falling drops of honey, shown after a win
