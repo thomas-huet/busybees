@@ -6,17 +6,22 @@
 <title>Busy Bees</title>
 <meta name="claude:search" content="Busy Bees is a cooperative real-time hex board game inspired by Magic Maze. Players sharing one screen each control some directions, move bees and hornets, explore new tiles and bring pollen to the hive before the sand timer runs out.">
 <style>
-:root { color-scheme: dark; box-sizing: border-box; padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
+:root { color-scheme: light; box-sizing: border-box; padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
 *, *::before, *::after { box-sizing: inherit; }
-body { margin: 0; background: #000; color: #eee; font: 15px/1.4 system-ui, sans-serif; }
+body { margin: 0; background: #fff; color: #111; font: 15px/1.4 system-ui, sans-serif; }
 main { max-width: 900px; margin: auto; padding: 10px; }
 h1 { font-size: 20px; margin: 0; }
 .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
-button, input { background: #000; color: #eee; border: 1px solid #666; padding: 8px 12px; font: inherit; cursor: pointer; }
-#timer { height: 10px; border: 1px solid #666; }
+button, input { background: #fff; color: #111; border: 1px solid #888; padding: 8px 12px; font: inherit; cursor: pointer; }
+#timer { height: 10px; border: 1px solid #888; }
 #sand { height: 100%; background: #f5c542; }
-svg { width: 100%; height: 58vh; touch-action: manipulation; }
+#board { width: 100%; height: 58vh; touch-action: manipulation; }
 .pawn { cursor: pointer; }
+#pad svg { display: block; width: 32px; height: 32px; margin: auto; }
+#menu { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 16px; background: #fff; text-align: center; overflow: auto; }
+#menu[hidden], #menu [hidden] { display: none; }
+#menu input { width: min(100%, 420px); text-align: center; }
+#start { font-size: 20px; padding: 14px 32px; }
 #pad { display: grid; grid-template-columns: repeat(2, minmax(0, 160px)); justify-content: center; gap: 6px; }
 </style>
 </head>
@@ -24,23 +29,29 @@ svg { width: 100%; height: 58vh; touch-action: manipulation; }
 <main>
   <div class="row">
     <h1>Busy Bees</h1>
-    <strong id="code"></strong>
-    <input id="joinCode" placeholder="Game code" aria-label="Game code" size="9">
-    <button id="join">Join</button>
-    <button id="start">Start game</button>
-    <button id="pause">Pause</button>
   </div>
   <div class="row" id="lobby"></div>
   <div id="timer"><div id="sand"></div></div>
   <div class="row" id="status" aria-live="polite"></div>
   <svg id="board"></svg>
   <div id="pad"></div>
-  <p>To invite players, send them this page’s address or the game code. Tap a pawn, then a direction (keys W E, A D, Z X on QWERTY). Bees collect pollen from flowers of their color and bring it to the hive. To explore, put a bee on an arrow of its color and move the way the arrow points.</p>
+  <p>Tap a pawn, then an arrow (keys W E, A D, Z X on QWERTY). Bees collect pollen from flowers of their color and bring it to the hive. To explore, put a bee on an arrow of its color and move the way the arrow points.</p>
 </main>
+<div id="menu">
+  <h1>Busy Bees</h1>
+  <strong id="result"></strong>
+  <input id="name" placeholder="Your name" aria-label="Your name" maxlength="16">
+  <button id="join">Join</button>
+  <label for="link">Share this link to invite players</label>
+  <input id="link" readonly>
+  <button id="copy">Copy link</button>
+  <div id="roster" aria-live="polite"></div>
+  <button id="start">Start game</button>
+</div>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script>
 const TIMER_SECONDS = 120;
-const COLORS = ['#ff4d4d', '#ff9a1f', '#ffe135', '#46d160', '#3fa9ff', '#c06bff'];
+const COLORS = ['#ff4d4d', '#ff9a1f', '#e0b800', '#46d160', '#3fa9ff', '#c06bff'];
 // Axial (q, r) directions, clockwise from east
 const DIRECTIONS = [[1,0], [0,1], [-1,1], [-1,0], [0,-1], [1,-1]];
 const DIRECTION_NAMES = ['East', 'South-east', 'South-west', 'West', 'North-west', 'North-east'];
@@ -75,7 +86,7 @@ for (let q = -2; q <= 2; q++)
   for (let r = -2; r <= 2; r++)
     if (Math.abs(q + r) <= 2) TILE_CELLS.push([q, r]);
 
-let cells, pawns, deck, selected, pollen, timeLeft, running, paused, outcome, message, tiles, used;
+let cells, pawns, deck, selected, pollen, timeLeft, running, outcome, message, tiles, used;
 
 // Build one random tile. Its marker is always on the west side (side 3).
 function makeTile(flowerColors, arrowColors, hasHornet) {
@@ -143,7 +154,7 @@ function setup(seed) {
   selected ??= 0;
   pollen = 0;
   timeLeft = TIMER_SECONDS;
-  running = paused = false;
+  running = false;
   outcome = null;
   message = '';
 }
@@ -151,7 +162,6 @@ function setup(seed) {
 const pawnAt = (q, r) => pawns.find(p => p.q === q && p.r === r);
 
 function applyMove(pawn, direction) {
-  if (paused) return;
   const from = cells.get(cellKey(pawn.q, pawn.r));
   const q = pawn.q + DIRECTIONS[direction][0];
   const r = pawn.r + DIRECTIONS[direction][1];
@@ -209,29 +219,29 @@ function draw() {
   for (const cell of cells.values()) {
     const [x, y] = toPixel(cell.q, cell.r);
     xs.push(x); ys.push(y);
-    const fill = cell.hive ? '#8a6500' : guardedTiles.has(cell.tileId) ? '#3a1111' : '#1d1d1d';
+    const fill = cell.hive ? '#ffd65c' : guardedTiles.has(cell.tileId) ? '#ffd0d0' : '#ececec';
     svg += `<polygon points="${hexPoints(x, y, 19.3)}" fill="${fill}"/>`;
     if (cell.tree) svg += `<path d="M${x} ${y-13}L${x+11} ${y+7}H${x-11}Z M${x-2} ${y+7}h4v6h-4Z" fill="#17763a"/>`;
     if (cell.flower !== undefined)
       svg += `<circle cx="${x}" cy="${y}" r="12" fill="none" stroke="${COLORS[cell.flower]}" stroke-width="5" stroke-dasharray="${cell.full ? '5 1' : '2 6'}"/>` +
-             (cell.full ? `<circle cx="${x}" cy="${y}" r="5" fill="#fff3a0"/>` : '');
+             (cell.full ? `<circle cx="${x}" cy="${y}" r="5" fill="#f5b800"/>` : '');
     if (cell.arrow && deck.length) {
       const [nextQ, nextR] = DIRECTIONS[cell.arrow.direction];
       if (!cells.has(cellKey(cell.q + nextQ, cell.r + nextR)))
         svg += `<path transform="translate(${x} ${y}) rotate(${cell.arrow.direction * 60})" d="M-10 -5H2V-11L15 0L2 11V5H-10Z" fill="${COLORS[cell.arrow.color]}"/>`;
     }
     if (cell.marker) svg += `<circle cx="${x}" cy="${y}" r="3" fill="#888"/>`;
-    if (cell.hive) svg += `<text x="${x}" y="${y+4}" text-anchor="middle" font-size="11" fill="#fff">Hive</text>`;
+    if (cell.hive) svg += `<text x="${x}" y="${y+4}" text-anchor="middle" font-size="11" fill="#000">Hive</text>`;
   }
   pawns.forEach((pawn, index) => {
     const [x, y] = toPixel(pawn.q, pawn.r);
     svg += `<g class="pawn" data-index="${index}">`;
-    if (index === selected) svg += `<circle cx="${x}" cy="${y}" r="17" fill="none" stroke="#fff" stroke-width="2"/>`;
+    if (index === selected) svg += `<circle cx="${x}" cy="${y}" r="17" fill="none" stroke="#000" stroke-width="2"/>`;
     if (pawn.hornet)
-      svg += `<circle cx="${x}" cy="${y}" r="12" fill="#000" stroke="#fff"/><text x="${x}" y="${y+5}" text-anchor="middle" font-size="14" fill="#fff">H</text>`;
+      svg += `<circle cx="${x}" cy="${y}" r="12" fill="#000"/><text x="${x}" y="${y+5}" text-anchor="middle" font-size="14" fill="#fff">H</text>`;
     else
       svg += `<ellipse cx="${x}" cy="${y}" rx="13" ry="10" fill="${COLORS[pawn.color]}"/><path d="M${x-4} ${y-9}v18M${x+4} ${y-9}v18" stroke="#000" stroke-width="3"/>` +
-             (pawn.carrying ? `<circle cx="${x+10}" cy="${y-10}" r="6" fill="#fff3a0" stroke="#000"/>` : '');
+             (pawn.carrying ? `<circle cx="${x+10}" cy="${y-10}" r="6" fill="#f5b800" stroke="#000"/>` : '');
     svg += '</g>';
   });
   const minX = Math.min(...xs) - 25, minY = Math.min(...ys) - 25;
@@ -242,7 +252,7 @@ function draw() {
 
 function showStatus() {
   document.getElementById('status').textContent =
-    `Pollen in hive: ${pollen}. Tiles left: ${deck.length}. Time: ${Math.ceil(timeLeft)} s. ${outcome || (paused ? 'Paused.' : game.note?.[0] === me ? game.note[1] : '')}`;
+    `Pollen in hive: ${pollen}. Tiles left: ${deck.length}. Time: ${Math.ceil(timeLeft)} s. ${outcome || (game.note?.[0] === me ? game.note[1] : '')}`;
   sand.style.width = (100 * timeLeft / TIMER_SECONDS) + '%';
 }
 
@@ -252,6 +262,7 @@ function showStatus() {
 let room = null, me = 'local', ready = false, game = null, hosting = false;
 let code = location.hash.slice(1), moveCount = 0, lastMoves = {};
 const joinedAt = Date.now();
+let myName = '';
 const element = id => document.getElementById(id);
 const newCode = () => Math.random().toString(36).slice(2, 8);
 if (!code) { code = newCode(); history.replaceState(null, '', '#' + code); }
@@ -260,17 +271,21 @@ if (!code) { code = newCode(); history.replaceState(null, '', '#' + code); }
 const members = () => !room ? [] : room.peers()
   .filter(p => p.kind === 'viewer' && p.presence.code === code)
   .sort((a, b) => a.presence.since - b.presence.since || a.peer.localeCompare(b.peer));
+// Players are the people who have entered a name
+const playerIds = () => !room ? (myName ? [me] : []) : members().filter(p => p.presence.name).map(p => p.peer);
+const nameOf = id => String((id === me ? myName : members().find(p => p.peer === id)?.presence.name) || 'Someone');
+const ARROW_SYMBOLS = ['→', '↘', '↙', '←', '↖', '↗'];
 const myPlayerIndex = () => game ? game.players.indexOf(me) : -1;
 
 function publish() {
-  game = { ...game, tiles, used, pollen, time: timeLeft, running, paused, outcome,
+  game = { ...game, tiles, used, pollen, time: timeLeft, running, outcome,
     pawns: pawns.map(p => [p.q, p.r, !!p.carrying]) };
   if (room) room.presence({ game: structuredClone(game) }).catch(() => {});
   render();
 }
 
 function startGame() {
-  const players = room ? members().slice(0, 6).map(p => p.peer) : [me];
+  const players = playerIds().slice(0, 6);
   if (!players.includes(me)) return;
   setup(Math.floor(Math.random() * 1e9));
   hosting = true;
@@ -285,8 +300,7 @@ function handle(sender, action) {
   const playerIndex = game.players.indexOf(sender);
   if (playerIndex < 0 || outcome) return;
   message = '';
-  if (action.pause) paused = !paused;
-  else if (pawns[action.pawn] && DIRECTIONS[action.direction] && action.direction % game.players.length === playerIndex)
+  if (pawns[action.pawn] && DIRECTIONS[action.direction] && action.direction % game.players.length === playerIndex)
     applyMove(pawns[action.pawn], action.direction);
   else return;
   game.note = [sender, message];
@@ -309,6 +323,12 @@ function sync() {
     room.presence({ game: null });
   }
   if (hosting) {
+    const present = playerIds();
+    const players = [...game.players.filter(id => present.includes(id)), ...present.filter(id => !game.players.includes(id))].slice(0, 6);
+    if (!outcome && players.join() !== game.players.join()) {
+      game.players = players;
+      publish();
+    }
     for (const p of members()) {
       const action = p.presence.move;
       if (p.sameTab || !action || action.seed !== game.seed || lastMoves[p.peer] === action.n) continue;
@@ -335,19 +355,24 @@ function restore(snapshot) {
   for (const key of snapshot.used) { cells.get(key).full = false; used.push(key); }
   pollen = Number(snapshot.pollen);
   timeLeft = Number(snapshot.time);
-  ({ running, paused, outcome } = snapshot);
+  ({ running, outcome } = snapshot);
 }
 
 function render() {
-  const count = members().length, index = myPlayerIndex();
-  element('code').textContent = 'Game ' + code;
-  element('start').textContent = game ? 'New game' : 'Start game';
-  element('start').disabled = !ready;
-  element('pause').hidden = !game;
-  element('lobby').textContent = !ready ? 'Connecting…'
-    : !room ? 'Multiplayer is not available here. You can play solo.'
-    : game ? (index < 0 ? 'You are watching this game.' : `You are player ${index + 1} of ${game.players.length}.`)
-    : `${count} player${count === 1 ? '' : 's'} here (6 at most). Start when everyone has joined.`;
+  const index = myPlayerIndex(), ids = playerIds();
+  element('menu').hidden = !!(myName && game && !game.outcome);
+  element('result').textContent = game?.outcome || '';
+  element('name').hidden = element('join').hidden = !!myName;
+  element('join').disabled = !ready;
+  element('link').value = location.href;
+  element('start').hidden = !myName || !!(game && !game.outcome);
+  element('start').textContent = game ? 'Play again' : 'Start game';
+  element('roster').textContent = !ready ? 'Connecting…'
+    : !room ? 'Could not connect to other players. You can play solo.'
+    : ids.length ? 'Players: ' + ids.map(id => nameOf(id) + (id === me ? ' (you)' : '')).join(', ')
+    : 'No one has joined yet.';
+  element('lobby').textContent = !game ? '' : game.players.map((id, i) =>
+    nameOf(id) + (id === me ? ' (you) ' : ' ') + ARROW_SYMBOLS.filter((_, d) => d % game.players.length === i).join(' ')).join(', ');
 
   // Only your own direction cards are shown
   const hand = game ? index + '/' + game.players.length : '';
@@ -355,7 +380,8 @@ function render() {
   if (!pad.children.length) for (const direction of [4, 5, 3, 0, 2, 1]) {
     if (!game || direction % game.players.length !== index) continue;
     const button = document.createElement('button');
-    button.textContent = DIRECTION_NAMES[direction];
+    button.innerHTML = `<svg viewBox="-16 -16 32 32" aria-hidden="true"><path transform="rotate(${direction * 60})" d="M-13 -4H2V-11L14 0L2 11V4H-13Z" fill="currentColor"/></svg>`;
+    button.setAttribute('aria-label', DIRECTION_NAMES[direction]);
     button.onclick = () => send({ pawn: selected, direction });
     pad.append(button);
   }
@@ -372,10 +398,18 @@ document.addEventListener('keydown', event => {
   if (direction >= 0 && !event.repeat && event.target.tagName !== 'INPUT') send({ pawn: selected, direction });
 });
 element('start').onclick = startGame;
-element('pause').onclick = () => send({ pause: true });
-element('join').onclick = () => {
-  const typed = element('joinCode').value.trim().toLowerCase();
-  if (typed) { location.hash = typed; }
+function join() {
+  const typed = element('name').value.trim();
+  if (!typed || !ready) return;
+  myName = typed;
+  if (room) room.presence({ name: myName }).then(sync);
+  else render();
+}
+element('join').onclick = join;
+element('name').onkeydown = event => { if (event.key === 'Enter') join(); };
+element('copy').onclick = () => {
+  element('link').select();
+  navigator.clipboard?.writeText(location.href).then(() => element('copy').textContent = 'Copied');
 };
 window.addEventListener('hashchange', () => location.reload());
 
@@ -384,7 +418,7 @@ let lastTick = Date.now(), lastShared = 0;
 setInterval(() => {
   const now = Date.now(), elapsed = (now - lastTick) / 1000;
   lastTick = now;
-  if (!game || !running || paused || outcome) return;
+  if (!game || !running || outcome) return;
   timeLeft = Math.max(0, timeLeft - elapsed);
   if (hosting && timeLeft === 0) {
     if (pollen > 0) {
