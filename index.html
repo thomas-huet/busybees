@@ -13,7 +13,7 @@ html, body { height: 100%; }
 main { display: flex; gap: 10px; height: 100%; padding: 8px; }
 aside { width: 230px; display: flex; flex-direction: column; gap: 10px; overflow: auto; }
 h1 { font-size: 20px; margin: 0; }
-#lobby { white-space: pre-line; }
+#status, #lobby { white-space: pre-line; }
 @media (orientation: portrait) { main { flex-direction: column; } aside { width: auto; max-height: 40%; } }
 button, input { background: #fff; color: #111; border: 1px solid #888; padding: 8px 12px; font: inherit; cursor: pointer; }
 #timer { height: 10px; border: 1px solid #888; }
@@ -326,7 +326,7 @@ function draw() {
 
 function showStatus() {
   document.getElementById('status').textContent =
-    `Pollen in hive: ${pollen}. Tiles left: ${deck.length}. Time: ${Math.ceil(timeLeft)} s. ${outcome || ([me, 'all'].includes(game.note?.[0]) ? game.note[1] : '')}`;
+    `Pollen in hive: ${pollen}\nTiles left: ${deck.length}\nTime: ${Math.ceil(timeLeft)} s\n${outcome || ([me, 'all'].includes(game.note?.[0]) ? game.note[1] : '')}`;
   sand.style.width = (100 * timeLeft / settings.timer) + '%';
 }
 
