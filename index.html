@@ -188,12 +188,10 @@ function makeTile(treeCount, flowerColors, arrowColors, hasHornet) {
     // Flood fill to make sure the trees do not cut off any cell
     const open = new Set(TILE_CELLS.map(c => cellKey(...c)).filter(k => !trees.includes(k)));
     if (reachableFromMarker(open).size !== open.size) continue;
-    // A hornet must be able to get from the center to the marker and every arrow, through the inner cells
-    if (hasHornet) {
-      const passage = new Set([cellKey(-2, 1), ...arrows.map(a => cellKey(...a.cell)), ...inner.filter(k => open.has(k))]);
-      const crossing = reachableFromMarker(passage);
-      if (![cellKey(0, 0), ...arrows.map(a => cellKey(...a.cell))].every(k => crossing.has(k))) continue;
-    }
+    // A hornet must be able to get from the marker to every arrow, through the inner cells
+    const passage = new Set([cellKey(-2, 1), ...arrows.map(a => cellKey(...a.cell)), ...inner.filter(k => open.has(k))]);
+    const crossing = reachableFromMarker(passage);
+    if (!arrows.every(a => crossing.has(cellKey(...a.cell)))) continue;
     const free = shuffle(candidates.filter(c => !trees.includes(cellKey(...c))));
     // On a hornet tile, move a cell next to the center to the end, so that it gets a flower
     if (hasHornet) free.push(...free.splice(free.findIndex(c => nextToCenter.includes(cellKey(...c))), 1));
@@ -678,10 +676,10 @@ document.addEventListener('keydown', event => {
 });
 element('start').onclick = startGame;
 // Dead bees that drop to the floor after a defeat
-for (let i = 0; i < 24; i++) {
+for (let i = 0; i < 6; i++) {
   const fallen = document.createElement('div');
   fallen.className = 'fallen';
-  fallen.style.left = (i + Math.random() * 0.5) * 100 / 25 + '%';
+  fallen.style.left = (i + Math.random() * 0.5) * 100 / 6 + '%';
   fallen.style.rotate = 140 + Math.random() * 80 + 'deg'; // they land on their back
   fallen.style.animationDelay = Math.random() * 1.5 + 's';
   // Crossed-out eyes are drawn over the normal ones
