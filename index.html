@@ -158,6 +158,17 @@ for (let q = -2; q <= 2; q++)
 
 let cells, pawns, deck, selected, pollen, timeLeft, running, outcome, message, tiles, used;
 
+// The cells of a set that can be walked to from the marker of a tile
+function reachableFromMarker(open) {
+  const queue = [[-2, 1]], seen = new Set([cellKey(-2, 1)]);
+  for (const [q, r] of queue)
+    for (const [dq, dr] of DIRECTIONS) {
+      const next = cellKey(q + dq, r + dr);
+      if (open.has(next) && !seen.has(next)) { seen.add(next); queue.push([q + dq, r + dr]); }
+    }
+  return seen;
+}
+
 // Build one random tile. Its marker is always on the west side (side 3).
 function makeTile(treeCount, flowerColors, arrowColors, hasHornet) {
   const arrowSides = shuffle([0, 1, 2, 4, 5]).slice(0, arrowColors.length);
@@ -165,22 +176,27 @@ function makeTile(treeCount, flowerColors, arrowColors, hasHornet) {
   const reserved = [cellKey(-2, 1), ...arrows.map(a => cellKey(...a.cell))];
   if (hasHornet) reserved.push(cellKey(0, 0));
   const candidates = TILE_CELLS.filter(c => !reserved.includes(cellKey(...c)));
-  // Leave room for the flowers and the hornet
-  let count = Math.min(treeCount, candidates.length - flowerColors.length);
+  // A hornet has no trees right around it, so that it can get out
+  const nextToCenter = DIRECTIONS.map(d => cellKey(...d));
+  const treeCandidates = candidates.filter(c => !hasHornet || !nextToCenter.includes(cellKey(...c)));
+  // The center and its neighbors, which never touch the edge of the board
+  const inner = [cellKey(0, 0), ...nextToCenter];
+  // Leave room for the flowers
+  let count = Math.min(treeCount, treeCandidates.length, candidates.length - flowerColors.length);
   for (let attempt = 1; ; attempt++) {
     // Give up one tree if no valid layout shows up
     if (attempt % 500 === 0) count--;
-    const free = shuffle([...candidates]);
-    const trees = free.splice(0, count).map(c => cellKey(...c));
+    const trees = shuffle([...treeCandidates]).slice(0, count).map(c => cellKey(...c));
     // Flood fill to make sure the trees do not cut off any cell
     const open = new Set(TILE_CELLS.map(c => cellKey(...c)).filter(k => !trees.includes(k)));
-    const queue = [[-2, 1]], seen = new Set([cellKey(-2, 1)]);
-    for (const [q, r] of queue)
-      for (const [dq, dr] of DIRECTIONS) {
-        const next = cellKey(q + dq, r + dr);
-        if (open.has(next) && !seen.has(next)) { seen.add(next); queue.push([q + dq, r + dr]); }
-      }
-    if (seen.size !== open.size) continue;
+    if (reachableFromMarker(open).size !== open.size) continue;
+    // Hornets must also be able to cross the tile, from the marker to every arrow, through the inner cells
+    const passage = new Set([cellKey(-2, 1), ...arrows.map(a => cellKey(...a.cell)), ...inner.filter(k => open.has(k))]);
+    const crossing = reachableFromMarker(passage);
+    if (!arrows.every(a => crossing.has(cellKey(...a.cell)))) continue;
+    const free = shuffle(candidates.filter(c => !trees.includes(cellKey(...c))));
+    // On a hornet tile, move a cell next to the center to the end, so that it gets a flower
+    if (hasHornet) free.push(...free.splice(free.findIndex(c => nextToCenter.includes(cellKey(...c))), 1));
     const flowers = flowerColors.map(color => ({ cell: free.pop(), color }));
     return { trees, arrows, flowers, hornet: hasHornet ? [0, 0] : null };
   }
@@ -225,13 +241,19 @@ function setup(seed, chosen) {
   cells.get('0,0').hive = true;
 
   const count = settings.tiles;
-  const flowerPool = shuffle(Array.from({ length: 6 * settings.flowers }, (_, i) => i % 6));
+  // Every hornet tile needs a flower, even if that takes more flowers than chosen
+  const flowerTotal = Math.max(6 * settings.flowers, Math.min(settings.hornets, count));
+  const flowerPool = shuffle(Array.from({ length: flowerTotal }, (_, i) => i % 6));
   const arrowTotal = Math.round(settings.arrows * count);
   const arrowPool = shuffle(Array.from({ length: arrowTotal }, (_, i) => i % 6));
   const flowerCounts = spread(flowerPool.length, count);
   const arrowCounts = spread(arrowTotal, count);
   const treeCounts = spread(Math.round(settings.trees * count), count);
   const hornets = shuffle(Array.from({ length: count }, (_, i) => i < settings.hornets));
+  // Give the hornet tiles the largest shares of flowers
+  const sortedFlowerCounts = [...flowerCounts].sort((a, b) => b - a);
+  const hornetsFirst = [...hornets.keys()].sort((a, b) => hornets[b] - hornets[a]);
+  hornetsFirst.forEach((tileIndex, rank) => flowerCounts[tileIndex] = sortedFlowerCounts[rank]);
   deck = hornets.map((hasHornet, i) => ({
     ...makeTile(treeCounts[i], flowerPool.splice(0, flowerCounts[i]), arrowPool.splice(0, arrowCounts[i]), hasHornet),
     marker: true
