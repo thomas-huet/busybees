@@ -341,6 +341,13 @@ const hexPoints = (x, y, size) => Array.from({ length: 6 }, (_, i) => {
 const circle = (x, y, radius, fill, extra = '') => `<circle cx="${x}" cy="${y}" r="${radius}" fill="${fill}" ${extra}/>`;
 const ellipse = (x, y, rx, ry, fill, extra = '') => `<ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${ry}" fill="${fill}" ${extra}/>`;
 
+// Scramble the position into 0, 1 or 2. It looks random, but stays the same on every redraw and for every player.
+function obstacleVariant(q, r) {
+  let hash = Math.imul(q, 374761393) ^ Math.imul(r, 668265263) ^ currentSeed;
+  hash = Math.imul(hash ^ (hash >>> 13), 1274126177);
+  return ((hash ^ (hash >>> 16)) >>> 0) % 3;
+}
+
 // Trees and boulders block the way alike; the look depends on the position
 function drawObstacle(x, y, variant) {
   if (variant === 0) return `<path d="M${x-2} ${y+8}h4v6h-4Z" fill="#7a5230"/><path d="M${x} ${y-15}L${x+9} ${y-3}H${x+4}L${x+12} ${y+9}H${x-12}L${x-4} ${y-3}H${x-9}Z" fill="#1f7a45"/>`;
@@ -386,7 +393,7 @@ function draw() {
   for (const cell of cells.values()) {
     const [x, y] = toPixel(cell.q, cell.r);
     addHexagon(cell.q, cell.r, `fill="${cell.hive ? '#ffe7a0' : hornets.some(hornet => hexDistance(hornet, cell) <= 2) ? '#ffd0d0' : '#e6f0d8'}"`);
-    if (cell.tree) decor += drawObstacle(x, y, Math.abs(cell.q * 7 + cell.r * 3) % 3);
+    if (cell.tree) decor += drawObstacle(x, y, obstacleVariant(cell.q, cell.r));
     if (cell.flower !== undefined) decor += drawFlower(x, y, cell.flower, cell.full);
     if (cell.arrow && deck.length) {
       const [nextQ, nextR] = DIRECTIONS[cell.arrow.direction];
