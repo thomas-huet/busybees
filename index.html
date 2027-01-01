@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Busy Bees</title>
-<meta name="claude:search" content="Busy Bees is a cooperative real-time hex board game inspired by Magic Maze. Players sharing one screen each control some directions, move bees and hornets, explore new tiles and bring pollen to the hive before the sand timer runs out.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
 <style>
 :root { color-scheme: light; box-sizing: border-box; padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
 *, *::before, *::after { box-sizing: inherit; }
@@ -344,9 +344,9 @@ const drawHive = (x, y) =>
   ellipse(x, y+10, 4, 4, '#3b2400');
 
 // Bees and hornets share the same shape, seen from above
-function drawInsect(x, y, body, stripes, eyes) {
+function drawInsect(x, y, body, stripes, eyes, stinger) {
   const wing = side => ellipse(x + side*9, y-6, 8, 5, '#dff3ff', `stroke="#456" opacity="0.9" transform="rotate(${side*-30} ${x + side*9} ${y-6})"`);
-  return `<path d="M${x-2} ${y-10}q-2 -6 -6 -6M${x+2} ${y-10}q2 -6 6 -6M${x} ${y+11}v5" fill="none" stroke="#000"/>` +
+  return `<path d="M${x-2} ${y-10}q-2 -6 -6 -6M${x+2} ${y-10}q2 -6 6 -6M${x} ${y+11}${stinger?"v5":""}" fill="none" stroke="#000"/>` +
     wing(-1) + wing(1) + ellipse(x, y+2, 8, 11, body, 'stroke="#000"') +
     `<path d="M${x-7} ${y}h14M${x-7} ${y+6}h14" stroke="${stripes}" stroke-width="3"/>` +
     circle(x, y-9, 5, '#222') + circle(x-2, y-10, 1.4, eyes) + circle(x+2, y-10, 1.4, eyes);
@@ -382,8 +382,8 @@ function draw() {
   pawns.forEach((pawn, index) => {
     const [x, y] = toPixel(pawn.q, pawn.r);
     pieces += `<g class="pawn" data-index="${index}">` + circle(x, y, 17, 'transparent', index === selected ? 'stroke="#000" stroke-width="2"' : '');
-    if (pawn.hornet) pieces += drawInsect(x, y, '#111', '#f2b705', '#ff2a2a');
-    else pieces += drawInsect(x, y, COLORS[pawn.color], '#000', '#fff') +
+    if (pawn.hornet) pieces += drawInsect(x, y, '#111', '#f2b705', '#ff2a2a', true);
+    else pieces += drawInsect(x, y, COLORS[pawn.color], '#000', '#fff', false) +
       (pawn.carrying ? circle(x+11, y+8, 6, '#ffd21f', 'stroke="#000"') : '');
     pieces += '</g>';
   });
@@ -652,7 +652,7 @@ for (let i = 0; i < 24; i++) {
   fallen.style.rotate = 140 + Math.random() * 80 + 'deg'; // they land on their back
   fallen.style.animationDelay = Math.random() * 1.5 + 's';
   // Crossed-out eyes are drawn over the normal ones
-  fallen.innerHTML = `<svg viewBox="-20 -25 40 45" width="52" height="58">${drawInsect(0, 0, COLORS[i % 6], '#000', '#222')}
+  fallen.innerHTML = `<svg viewBox="-20 -25 40 45" width="52" height="58">${drawInsect(0, 0, COLORS[i % 6], '#000', '#222', false)}
     <path d="M-4 -12l3 3m0 -3l-3 3M1 -12l3 3m0 -3l-3 3" stroke="#fff"/></svg>`;
   element('gloom').append(fallen);
 }
