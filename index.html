@@ -344,6 +344,7 @@ const drawHive = (x, y) =>
   ellipse(x, y+10, 4, 4, '#3b2400');
 
 // Bees and hornets share the same shape, seen from above
+const HORNET_SCALE = 1.5; // hornet size compared to a bee
 function drawInsect(x, y, body, stripes, eyes, stinger) {
   const wing = side => ellipse(x + side*9, y-6, 8, 5, '#dff3ff', `stroke="#456" opacity="0.9" transform="rotate(${side*-30} ${x + side*9} ${y-6})"`);
   return `<path d="M${x-2} ${y-10}q-2 -6 -6 -6M${x+2} ${y-10}q2 -6 6 -6M${x} ${y+11}${stinger?"v5":""}" fill="none" stroke="#000"/>` +
@@ -381,8 +382,11 @@ function draw() {
   let pieces = '';
   pawns.forEach((pawn, index) => {
     const [x, y] = toPixel(pawn.q, pawn.r);
-    pieces += `<g class="pawn" data-index="${index}">` + circle(x, y, 17, 'transparent', index === selected ? 'stroke="#000" stroke-width="2"' : '');
-    if (pawn.hornet) pieces += drawInsect(x, y, '#111', '#f2b705', '#ff2a2a', true);
+    pieces += `<g class="pawn" data-index="${index}">` + circle(x, y, 17, 'transparent', index === selected && !pawn.hornet ? 'stroke="#000" stroke-width="2"' : '');
+    // Hornets are drawn bigger, but keep the bee's click area so that neighboring cells stay clickable
+    if (pawn.hornet) pieces += `<g pointer-events="none" transform="translate(${x} ${y}) scale(${HORNET_SCALE})">` +
+      drawInsect(0, 0, '#111', '#f2b705', '#ff2a2a', true) + '</g>' +
+      (index === selected ? circle(x, y, 17 * HORNET_SCALE, 'none', 'stroke="#000" stroke-width="2" pointer-events="none"') : '');
     else pieces += drawInsect(x, y, COLORS[pawn.color], '#000', '#fff', false) +
       (pawn.carrying ? circle(x+11, y+8, 6, '#ffd21f', 'stroke="#000"') : '');
     pieces += '</g>';
